@@ -31,6 +31,22 @@
   }
 
   var zaladowane = { a: false, m: false, g: false, zgoda: false };
+
+  // Źródło wejścia (reklama, Google, Instagram). Zgoda często pada dopiero na drugiej stronie, a wtedy adres nie ma już
+  // utm_* / fbclid, a odsyłacz to nasza strona: GA4 liczyłoby wizytę jako „Direct”, a Meta nie przypisałaby zakupu reklamie.
+  // Do czasu decyzji trzymamy więc adres wejścia w pamięci karty (nic nie jest wysyłane) i oddajemy go narzędziom po zgodzie.
+  var KAMP = /[?&](utm_[a-z]+|fbclid|gclid|gbraid|wbraid)=/i;
+  function wejscieZapisz() {
+    try {
+      var zew = D.referrer && D.referrer.indexOf(location.protocol + '//' + location.host) !== 0 && !/stripe\.com/.test(D.referrer);
+      if (KAMP.test(location.search) || (zew && !sessionStorage.getItem('la-wejscie')))
+        sessionStorage.setItem('la-wejscie', JSON.stringify({ u: location.href, r: zew ? D.referrer : '' }));
+    } catch (e) {}
+  }
+  function wejscie() {
+    try { var w = JSON.parse(sessionStorage.getItem('la-wejscie') || 'null'); sessionStorage.removeItem('la-wejscie'); return w && w.u !== location.href ? w : null; } catch (e) { return null; }
+  }
+  if (!czytaj()) wejscieZapisz();
   function grupa() {
     var p = location.pathname.replace(/\/+$/, '') || '/';
     if (p === '/') return 'Strona główna';
@@ -53,6 +69,8 @@
     window.gtag('consent', zaladowane.zgoda ? 'update' : 'default', stan);
     zaladowane.zgoda = true;
     window.dataLayer.push({ event: 'zgody', zgoda_analityczna: z.a ? 1 : 0, zgoda_marketingowa: z.m ? 1 : 0 });
+    var w = zaladowane.a || zaladowane.m ? null : wejscie(), wp = {};
+    if (w) { try { new URL(w.u).searchParams.forEach(function (v, k) { wp[k.toLowerCase()] = v; }); } catch (e) {} }
     if (GTM_ID && !zaladowane.g) {
       zaladowane.g = true;
       window.dataLayer.push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
@@ -64,11 +82,23 @@
       // grupa treści (raport „Grupy treści”) i ruch wewnętrzny gabinetu (ciasteczko z panelu: filtr „Internal Traffic” w GA4)
       var cfg = { content_group: grupa() };
       if (/(?:^|;\s*)ludwinek_wewn=1/.test(D.cookie)) cfg.traffic_type = 'internal';
+      // powrót z płatności Stripe to ta sama wizyta, nie nowe wejście z „stripe.com”
+      if (/stripe\.com/.test(D.referrer)) cfg.ignore_referrer = true;
+      // źródło z pierwszej strony wizyty (zgoda kliknięta później)
+      if (w) {
+        if (w.r) cfg.page_referrer = w.r;
+        ['source', 'medium', 'campaign', 'content', 'term', 'id'].forEach(function (k) { if (wp['utm_' + k]) cfg[k === 'campaign' ? 'campaign_name' : 'campaign_' + k] = wp['utm_' + k]; });
+        if (!wp.utm_source && wp.fbclid) { cfg.campaign_source = /instagram/i.test(w.r) ? 'instagram' : 'facebook'; cfg.campaign_medium = 'paid'; }
+        if (!wp.utm_source && wp.gclid) { cfg.campaign_source = 'google'; cfg.campaign_medium = 'cpc'; }
+      }
       window.gtag('config', GA4_ID, cfg);
       var s = D.createElement('script'); s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(GA4_ID); D.head.appendChild(s);
     }
     if (z.m && META_PIXEL_ID && !zaladowane.m) {
       zaladowane.m = true;
+      // kliknięcie reklamy Meta z pierwszej strony wizyty (fbclid) → ciasteczko _fbc, po którym Meta łączy zakup z reklamą
+      if (wp.fbclid && !/(?:^|;\s*)_fbc=/.test(D.cookie))
+        D.cookie = '_fbc=fb.1.' + Date.now() + '.' + encodeURIComponent(wp.fbclid) + ';path=/;max-age=7776000;samesite=lax' + (location.protocol === 'https:' ? ';secure' : '');
       /* kod Meta Pixel (oficjalny), dopiero po zgodzie marketingowej */
       !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
         if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v;

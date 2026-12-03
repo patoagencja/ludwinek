@@ -172,7 +172,7 @@ h1{margin:10px 0 14px;font:300 clamp(38px,7vw,58px)/1.02 var(--serif);color:var(
       window.laZdarzenie('purchase', { transaction_id: id, value: <?= json_encode($v['kwota'] / 100) ?>, currency: 'PLN',
         items: [{ item_id: <?= json_encode($v['zabieg'] ?: 'voucher-kwotowy') ?>, item_name: <?= json_encode($v['nazwa']) ?>, item_category: 'Voucher', price: <?= json_encode($v['kwota'] / 100) ?>, quantity: 1 }] });
       try { localStorage.setItem(k, '1'); } catch (e) {}
-    } else if (++n < 20) setTimeout(t, 500);
+    } else if (++n < 360) setTimeout(t, 500);   // do 3 min: zgoda bywa klikana dopiero na tej stronie
   })();
 })();
 </script>
